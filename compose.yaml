@@ -38,7 +38,19 @@ services:
     # поэтому контейнер должен подниматься заново сам.
     restart: unless-stopped
     labels:
-      # Этот контейнер Watchtower обновляет автоматически (сервис watchtower ниже)
+      # Метка, по которой контейнер обновляет ОБЩИЙ Watchtower сервера — он
+      # стоит один на всю машину (его compose лежит в репозитории BurningHouse
+      # Auth, deploy/watchtower-compose.yml) и работает в режиме строго
+      # opt-in: без этой метки не тронет.
+      #
+      # Своего Watchtower у проекта БЫТЬ НЕ ДОЛЖНО. Он тут был, и это ломало
+      # деплой всему серверу: у Watchtower есть защита от двух экземпляров, и
+      # поднятый отсюда questly-watchtower остановил общий (в его логе
+      # «Found multiple running watchtower instances. Cleaning up.»), после
+      # чего перестали обновляться все проекты разом. Сам он при этом падал в
+      # рестарт-цикл: образ :latest — это 1.7.1, его клиент представляется
+      # Docker API 1.25, современный демон такую версию отвергает, и нужен пин
+      # DOCKER_API_VERSION, который есть в общем compose и которого тут не было.
       com.centurylinklabs.watchtower.enable: "true"
     environment:
       SERVER_KEY: ${SERVER_KEY}
@@ -56,31 +68,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-
-  # Подменяет контейнер приложения, когда workflow "Build and publish" выложил
-  # новый образ в Docker Hub. Это и есть деплой: на сервер из CI никто не ходит.
-  #
-  # ВНИМАНИЕ для локальной работы: поднимается вместе со всем стеком и через
-  # минуту заменит локально собранный образ на :latest из реестра. Локально
-  # поднимайте только нужные сервисы:
-  #
-  #   docker compose up -d --build postgres questly
-  watchtower:
-    image: containrrr/watchtower:latest
-    container_name: questly-watchtower
-    restart: unless-stopped
-    environment:
-      # Обновляется только то, что помечено лейблом watchtower.enable=true,
-      # то есть questly-app. Postgres под автообновление не попадает намеренно:
-      # смена мажорной версии базы требует pg_upgrade, а не подмены контейнера.
-      WATCHTOWER_LABEL_ENABLE: "true"
-      WATCHTOWER_CLEANUP: "true"
-      WATCHTOWER_INCLUDE_RESTARTING: "true"
-      # Как часто опрашивать реестр, в секундах
-      WATCHTOWER_POLL_INTERVAL: "60"
-    volumes:
-      # Доступ к сокету Docker — это полный контроль над хостом.
-      - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
   pgdata:
